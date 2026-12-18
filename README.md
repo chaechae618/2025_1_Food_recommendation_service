@@ -1,9 +1,18 @@
-Food Photo to Nutrition-Aware Recommendation
-============================================
+<div align="center">
 
-Take a photo of what you are about to eat, and the app recognises the dish, looks up its nutrition and recommends what to eat next so the day's carbohydrate, protein and fat come out balanced. A fine-tuned YOLOv8s detector recognises 98 Korean dishes. A nutrition database and an LLM pick the next dish, and a Neo4j knowledge graph (GraphRAG) explains side effects of overeating and nutrients still missing.
+# 🍱 Food Photo to Nutrition-Aware Recommendation
 
-This repository is the team's service. My part was the vision pipeline: building the dataset from about 10,000 labelled images, fine-tuning YOLOv8s, choosing checkpoints, and the inference module the back end calls. The service was tested by about **30 visitors at the club's demo day**, then fixed and redeployed. Looking at it again for this write-up, the evaluation below shows that the reported validation score was measured on training images, and that half of the detector's labels cannot be found by the recommendation step. Re-tested on 436 independent photos the model never saw, the dish the app shows is correct for **55.3%** of photos (box mAP50 **0.653**), against **97.5%** (mAP50 0.981) on images from its training pool.
+### Snap your lunch, and the app recognises the dish and plans a balanced next meal
+
+<img src="https://img.shields.io/badge/YOLOv8s-98%20Korean%20dishes-111F68?style=for-the-badge" alt="YOLOv8s 98 Korean dishes"> <img src="https://img.shields.io/badge/FastAPI-backend-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI backend"> <img src="https://img.shields.io/badge/Expo-React%20Native-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo React Native"> <img src="https://img.shields.io/badge/Neo4j-GraphRAG-4581C3?style=for-the-badge&logo=neo4j&logoColor=white" alt="Neo4j GraphRAG">
+
+[Journey](docs/JOURNEY.md)
+
+</div>
+
+| 🎯 Problem | 🛠️ What I built | 📈 Result |
+|:--|:--|:--|
+| People stop food logging after a few days because typing every dish is tedious | The vision part of a team app: a YOLOv8s detector for 98 Korean dishes from about 100 labels each, wired into a nutrition recommender | **97.5 %** on training-pool images, **55.3 %** on 436 unseen photos<br>Out-of-menu dishes still named **68.7 %** of the time<br>Tried by about **30** demo day visitors |
 
 | | |
 | --- | --- |
@@ -12,17 +21,41 @@ This repository is the team's service. My part was the vision pipeline: building
 | Team | 김현아 (design), [Sung-young](https://github.com/Sung-young), [Songjaeheon0923](https://github.com/Songjaeheon0923), [chaechae618](https://github.com/chaechae618), [hyun-jin891](https://github.com/hyun-jin891) (lead) |
 | Stack | Ultralytics YOLOv8s, FastAPI, React Native (Expo), OpenAI API, FAISS, Neo4j |
 
-<img width="560" alt="Service screens" src="https://github.com/user-attachments/assets/f5ff3be6-d9d2-41af-9ed6-9ccbca77cd7f" />
+## 💡 Why this exists
 
-Why this project
-----------------
+> 🍲 *Is that kimchi jjigae, doenjang jjigae or sundubu? Your diet app wants you to type it. After three days, you stop.*
 
-A food recommender needs to know what you ate. Existing diet apps ask the user to type the dish or search a database, and that friction is why people stop logging after a few days. A photo removes the friction, but only if recognition works on real phone photos: different angles, plates, lighting and portions, mostly Korean home food with many visually similar dishes (a dozen kinds of stew, several kinds of kimchi).
+A food recommender needs to know what you ate. Typing or searching every dish is the friction that kills food logging. A photo removes it, but only if recognition works on real phone photos: odd angles, plates, lighting, and Korean home food where a dozen stews look alike.
 
-The core problem I took on was therefore a vision model that recognises many dishes reliably from few labelled images, and hands its answer to the nutrition and recommendation pipeline in a form it can use.
+My part of the team project was the vision model: recognise many dishes reliably from only about 100 labelled images each, and hand the answer to the nutrition step in a form it can use.
 
-Design decisions
-----------------
+**The question:** does recognition hold up on photos the model has never seen, and does its answer actually reach the recommender?
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    P(["📸 Phone photo"]):::input --> Y["🔍 YOLOv8s<br/>98 dishes, top box"]:::ai
+    Y --> U["👆 User confirms the dish"]:::input
+    U --> N[("🥗 Nutrition DB<br/>exact name lookup")]:::store
+    N --> F["⚖️ Balance carbs, protein, fat<br/>5 : 3 : 2"]:::rule
+    F --> L["🤖 LLM picks the next dishes"]:::ai
+    L --> G["🕸️ GraphRAG on Neo4j<br/>side effects and gaps"]:::ai
+    G --> O["🍽️ Next meal plan"]:::out
+    classDef input fill:#FFF3E0,stroke:#FB8C00,stroke-width:2px,color:#E65100
+    classDef ai fill:#EDE7F6,stroke:#7E57C2,stroke-width:2px,color:#4527A0
+    classDef rule fill:#E8F5E9,stroke:#43A047,stroke-width:2px,color:#1B5E20
+    classDef store fill:#E3F2FD,stroke:#1E88E5,stroke-width:2px,color:#0D47A1
+    classDef out fill:#FCE4EC,stroke:#D81B60,stroke-width:2px,color:#880E4F
+    classDef warn fill:#FFEBEE,stroke:#E53935,stroke-width:2px,color:#B71C1C
+    classDef hw fill:#ECEFF1,stroke:#546E7A,stroke-width:2px,color:#263238
+```
+
+1. **Data.** 98 dish classes, about 100 labelled images each (10,130 labels in total), YOLO format. Labelled pairs became the training set (9,265 images, of which 33 had corrupt labels); the remaining 18,674 unlabelled images were set aside.
+2. **Training.** YOLOv8s pretrained, 640 px, batch 32, learning rate 0.001 with cosine decay, mosaic, mixup 0.2, copy-paste 0.3 and albumentations, 100 epochs with patience 30. The best checkpoint by mAP50 was trained for 17 more epochs, then for 10 more with Korean class names so the app could show them directly.
+3. **Inference.** `backend/module/model.py` loads `best.pt` and returns the top box's class and confidence for `/analyze`.
+
+## 🧭 Design decisions
 
 | Decision | Alternative we rejected | Why |
 | --- | --- | --- |
@@ -36,27 +69,7 @@ Design decisions
 
 The full decision log is in [docs/JOURNEY.md](docs/JOURNEY.md).
 
-How it works
-------------
-
-```mermaid
-flowchart LR
-    P[Phone photo] --> A[POST /analyze]
-    A --> Y[YOLOv8s, 98 dishes<br/>class and confidence]
-    Y --> U[User confirms category]
-    U --> R[POST /recommend]
-    R --> N[(Nutrition DB<br/>exact name lookup)]
-    N --> F[Filter by carb, protein,<br/>fat ratio 5:3:2]
-    F --> L[LLM picks dishes]
-    L --> G[GraphRAG on Neo4j<br/>side effects and gaps]
-```
-
-1. **Data.** 98 dish classes, about 100 labelled images each (10,130 labels in total), YOLO format. Labelled pairs became the training set (9,265 images, of which 33 had corrupt labels); the remaining 18,674 unlabelled images were set aside.
-2. **Training.** YOLOv8s pretrained, 640 px, batch 32, learning rate 0.001 with cosine decay, mosaic, mixup 0.2, copy-paste 0.3 and albumentations, 100 epochs with patience 30. The best checkpoint by mAP50 was trained for 17 more epochs, then for 10 more with Korean class names so the app could show them directly.
-3. **Inference.** `backend/module/model.py` loads `best.pt` and returns the top box's class and confidence for `/analyze`.
-
-Installation and usage
-----------------------
+## 🚀 Quick start
 
     cd backend
     pip install -r requirements.txt
@@ -71,8 +84,10 @@ Vision checks:
     python vision/independent_eval.py --data /path/to/team_folder   # deployed model on photos it never saw
     python vision/holdout_eval.py --src /path/to/labelled_classes   # retrain and test on a held-out split
 
-Evaluation
-----------
+## 📊 Evaluation
+
+> [!WARNING]
+> The training-time score (mAP50 0.993) was measured on training images. On **436 independent photos** the dish shown is right **55.3 %** of the time, against 97.5 % on images from the training pool.
 
 ### 1. Recognition accuracy
 
@@ -115,8 +130,7 @@ About 30 demo day visitors went through upload, recognition and recommendation. 
 - `/analyze` returns only the top box at the default 0.25 confidence, so a weak guess is shown as the answer, a dish outside the 98 classes is answered with one of them (68.7% of the time in section 1), and a tray with several dishes yields one dish.
 - The unlabelled pool was never pseudo-labelled and checked, so dataset expansion is still a plan.
 
-What came next
---------------
+## 🔭 What came next
 
 The service ran at the Prometheus demo day on August 2, 2025, and was redeployed after the feedback. The vision work also set a pattern I used later: evaluate the whole chain, not only the model (see how the evaluation of [gongsiri](https://github.com/chaechae618/gongsiri) and [SeoulFit](https://github.com/chaechae618/seoulfit) checks what reaches the user).
 
@@ -129,8 +143,7 @@ Roadmap, in priority order:
 5. Pseudo-label the unlabelled pool with high-confidence predictions only, spot-check a sample, and retrain.
 6. Multi-dish trays: return every box and sum the nutrition.
 
-Repository layout
------------------
+## 🗂️ Repository layout
 
 | Path | Contents |
 | --- | --- |
@@ -141,7 +154,6 @@ Repository layout
 | `vision/` | Label and database check, independent-photo evaluation with its result, held-out retraining script |
 | `docs/JOURNEY.md` | Decision log of the vision part |
 
-What I learned
---------------
+## 🧠 What I learned
 
 A training curve that climbs to 0.99 felt like success, and it was measured on the wrong images. A detector that is right is still useless if its label does not match the name the next component searches for. In a service, the model is one link, and the evaluation has to follow the answer all the way to the user.
