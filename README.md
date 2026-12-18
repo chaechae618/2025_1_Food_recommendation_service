@@ -42,6 +42,7 @@ My part of the team project was the vision model: recognise many dishes reliably
 ## 🏗️ Architecture
 
 ```mermaid
+%%{init: {"htmlLabels": false}}%%
 flowchart LR
     P(["📸 Phone photo"]):::input --> Y["🔍 YOLOv8s<br/>98 dishes, top box"]:::ai
     Y --> U["👆 User confirms the dish"]:::input
