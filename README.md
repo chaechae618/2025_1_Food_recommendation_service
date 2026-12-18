@@ -1,28 +1,134 @@
-# 🔥2025_1 음식 추천 서비스 프로젝트
-현재 먹을 음식의 사진을 찍으면, 영양소 및 사용자 선호도를 반영해 다음으로 먹을 음식을 추천
+Food Photo to Nutrition-Aware Recommendation
+============================================
 
-## 💻Pipeline
-* Step 1: YOLOv8이 사진으로부터 현재 먹을 음식의 이름을 분류
-* Step 2: 사용자의 선호도를 input으로 받은 다음 RAG를 통해 영양소 DB를 참고하여 LLM이 탄수화물, 단백질, 지방 기반 최적의 음식을 추천해줄 수 있도록 유도
-* Step 3: 탄수화물, 단백질, 지방 외의 여러 영양소와 이에 대한 good effect, side effect, lack effect 등을 Neo4j Graph DB를 통해 구축하고 LLM이 이를 참고해(GraphRAG) 해당 음식들을 과식했을 경우 나타날 수 있는 부작용 및 해당 음식으로도 충분하지 않은 영양소에 대한 전반적인 진단을 할 수 있도록 유도  
+Take a photo of what you are about to eat, and the app recognises the dish, looks up its nutrition and recommends what to eat next so the day's carbohydrate, protein and fat come out balanced. A fine-tuned YOLOv8s detector recognises 98 Korean dishes. A nutrition database and an LLM pick the next dish, and a Neo4j knowledge graph (GraphRAG) explains side effects of overeating and nutrients still missing.
 
-## 📑Training Dataset
-* 음식 영양소 DB
-  * 다양한 한식 및 가공식품 중심의 표준화된 음식명과 영양 정보를 담고 있는 자료로, 100g 기준 여러 영양소의 양을 포함
-  * 각 음식에 대한 1회 제공량 정보를 포함하고 있어, 실제 섭취 시 어느  정도의 영양소를 섭취하는지 정량적으로 파악할 수 있습니다.
-* YOLOv8 학습 데이터
-  * 음식 영양소 데이터베이스에서 수집한 10,000장의 GT 데이터를 활용해 YOLOv8 기반의 자동 탐지 및 대량 라벨링 파이프라인을 구축
-  * 90,000장의 미라벨 이미지를 완전히 자동으로 라벨링하며, 데이터셋을 약 9배까지 획기적으로 확장
+This repository is the team's service. My part was the vision pipeline: building the dataset from about 10,000 labelled images, fine-tuning YOLOv8s, choosing checkpoints, and the inference module the back end calls. The service was tested by about **30 visitors at the club's demo day**, then fixed and redeployed. Looking at it again for this write-up, the evaluation below shows that the reported validation score was measured on training images, and that half of the detector's labels cannot be found by the recommendation step.
 
-## ✅Service
-<img width="560" height="1800" alt="image" src="https://github.com/user-attachments/assets/f5ff3be6-d9d2-41af-9ed6-9ccbca77cd7f" />
+| | |
+| --- | --- |
+| Context | Prometheus (university AI club), team of five, March to August 2025; demo day booth on August 2, 2025 |
+| My role | Vision AI: data preprocessing, YOLOv8s fine-tuning and evaluation, inference module |
+| Team | 김현아 (design), [Sung-young](https://github.com/Sung-young), [Songjaeheon0923](https://github.com/Songjaeheon0923), [chaechae618](https://github.com/chaechae618), [hyun-jin891](https://github.com/hyun-jin891) (lead) |
+| Stack | Ultralytics YOLOv8s, FastAPI, React Native (Expo), OpenAI API, FAISS, Neo4j |
 
+<img width="560" alt="Service screens" src="https://github.com/user-attachments/assets/f5ff3be6-d9d2-41af-9ed6-9ccbca77cd7f" />
 
-## ⭐Demo Day
-* 2025/08/02 프로메테우스 데모 데이 부스 운영
+Why this project
+----------------
 
-## 😎Members
-| 김현아 (디자이너)      | 박성영 (개발)     | 송재헌 (개발)     | 이채원 (개발)  | 조현진 (팀장, 개발) |
-|:-----------------:|:----------------:|:-----------------:|:--------------------:|:------------:|
-| 7기      | 7기 | 7기 | 7기 | 6기 |
-|         |  [Sung-young](https://github.com/Sung-young)  |  [Songjaeheon0923](https://github.com/Songjaeheon0923)    | [chaechae618](https://github.com/chaechae618)|  [hyun-jin891](https://github.com/hyun-jin891)|
+A food recommender needs to know what you ate. Existing diet apps ask the user to type the dish or search a database, and that friction is why people stop logging after a few days. A photo removes the friction, but only if recognition works on real phone photos: different angles, plates, lighting and portions, mostly Korean home food with many visually similar dishes (a dozen kinds of stew, several kinds of kimchi).
+
+The core problem I took on was therefore a vision model that recognises many dishes reliably from few labelled images, and hands its answer to the nutrition and recommendation pipeline in a form it can use.
+
+Design decisions
+----------------
+
+| Decision | Alternative we rejected | Why |
+| --- | --- | --- |
+| Fine-tune pretrained YOLOv8s | Train a detector from scratch | About 100 labelled images per dish is far too few to learn visual features from scratch; COCO-pretrained features transfer |
+| Detection (boxes) rather than classification | Image classifier | A photo often holds several dishes and background. Boxes localise the dish and leave room for multi-dish trays later |
+| YOLOv8s (small) | Larger YOLOv8 variants | The model runs on the API server for every upload; small keeps latency and cost down |
+| Strong augmentation (mosaic, mixup, copy-paste, albumentations) | Plain training | Compensates for few images per class and for real photo variety |
+| Choose checkpoints by mAP50, then continue training from the best one | Train once and ship the last epoch | Gives a selection point and lets training be extended without restarting |
+| Grow the data from labelled images toward the unlabelled pool | Label everything by hand | About 10,000 labelled images and a larger unlabelled pool; the plan was to pseudo-label with the trained detector |
+| Return the class with its confidence | Return a bare class name | The app can show uncertainty, and the recommender could refuse a low-confidence answer |
+
+The full decision log is in [docs/JOURNEY.md](docs/JOURNEY.md).
+
+How it works
+------------
+
+```mermaid
+flowchart LR
+    P[Phone photo] --> A[POST /analyze]
+    A --> Y[YOLOv8s, 98 dishes<br/>class and confidence]
+    Y --> U[User confirms category]
+    U --> R[POST /recommend]
+    R --> N[(Nutrition DB<br/>exact name lookup)]
+    N --> F[Filter by carb, protein,<br/>fat ratio 5:3:2]
+    F --> L[LLM picks dishes]
+    L --> G[GraphRAG on Neo4j<br/>side effects and gaps]
+```
+
+1. **Data.** 98 dish classes, about 100 labelled images each (10,130 labels in total), YOLO format. Labelled pairs became the training set (9,265 images, of which 33 had corrupt labels); the remaining 18,674 unlabelled images were set aside.
+2. **Training.** YOLOv8s pretrained, 640 px, batch 32, learning rate 0.001 with cosine decay, mosaic, mixup 0.2, copy-paste 0.3 and albumentations, 100 epochs with patience 30. The best checkpoint by mAP50 was trained for 17 more epochs, then for 10 more with Korean class names so the app could show them directly.
+3. **Inference.** `backend/module/model.py` loads `best.pt` and returns the top box's class and confidence for `/analyze`.
+
+Installation and usage
+----------------------
+
+    cd backend
+    pip install -r requirements.txt
+    uvicorn main:app --reload            # needs OPENAI_API_KEY and the Neo4j settings for /recommend
+
+    cd frontend
+    npm install && npx expo start
+
+Vision checks:
+
+    python vision/check_labels.py                                   # runs on the committed model, no PyTorch needed
+    python vision/holdout_eval.py --src /path/to/labelled_classes   # retrain and test on a held-out split
+
+Evaluation
+----------
+
+### 1. Recognition accuracy
+
+Training reached mAP50 **0.993** at epoch 83, and that epoch's checkpoint was selected. The notebook's dataset file, however, says `val: images/train`, and the validation log confirms it: every epoch was scored on the same 9,232 training images. The number shows the model fits its training data. **It does not measure recognition of new photos**, and with about 100 images per class some memorisation is expected.
+
+The honest number has to come from images the model never saw. [vision/holdout_eval.py](vision/holdout_eval.py) re-splits the labelled images per class (70 / 15 / 15), retrains, selects on validation and reports test mAP and per-class AP. It needs the image set on the team's drive and has not been run here, so no held-out score is claimed.
+
+### 2. Does the detector's answer reach the recommender?
+
+[vision/check_labels.py](vision/check_labels.py) reads the class names stored in the deployed `best.pt` and compares them with the nutrition database, which the recommender searches by exact name. Output: [vision/label_check_result.txt](vision/label_check_result.txt).
+
+| Check | Result |
+| --- | --- |
+| Classes in the deployed model | 98 |
+| Name used by two classes | **약밥**, for class 29 ("Honey rice cake", which the database lists as 꿀떡) and class 38 ("Korean sweet rice with nuts") |
+| Found by exact name in the nutrition DB | **50 of 98** |
+| Only as a variant (for example 김치찌개_돼지고기) | 15 |
+| Not in the DB at all (for example 계란말이, 깍두기, 멸치볶음) | 33 |
+
+So for about half of the dishes the detector can recognise, the recommendation step raises "not found". That may explain part of the demo day feedback about understanding how recognition and recommendation connect.
+
+### 3. Users
+
+About 30 demo day visitors went through upload, recognition and recommendation. Their feedback was about deployment errors and about understanding the recognition and recommendation results; we fixed the deployment issues and redeployed. We did not record per-photo correctness, so there is no field accuracy number.
+
+### Limitations
+
+- No held-out recognition score yet (section 1).
+- `/analyze` returns only the top box, with no confidence threshold, so a low-confidence guess is shown as the answer and a tray with several dishes yields one dish.
+- The unlabelled pool was never pseudo-labelled and checked, so dataset expansion is still a plan.
+
+What came next
+--------------
+
+The service ran at the Prometheus demo day on August 2, 2025, and was redeployed after the feedback. The vision work also set a pattern I used later: evaluate the whole chain, not only the model (see how the evaluation of [gongsiri](https://github.com/chaechae618/gongsiri) and [SeoulFit](https://github.com/chaechae618/seoulfit) checks what reaches the user).
+
+Roadmap, in priority order:
+
+1. Run `vision/holdout_eval.py` and report test mAP and the weakest classes.
+2. One label map from detector class to nutrition DB entry, checked in CI by `check_labels.py`, so every class resolves (and 꿀떡 stops being 약밥).
+3. A confidence threshold: below it, show the top three and let the user pick, which also produces new labelled photos.
+4. Pseudo-label the unlabelled pool with high-confidence predictions only, spot-check a sample, and retrain.
+5. Multi-dish trays: return every box and sum the nutrition.
+
+Repository layout
+-----------------
+
+| Path | Contents |
+| --- | --- |
+| `food_detection_classification_fintuning_data100.ipynb` | Dataset building, YOLOv8s training, checkpoint selection, Korean class names |
+| `backend/` | FastAPI: `/analyze` (detector), `/recommend`, `/final-analyze`; `module/model.py`, `recommendation.py`, `graphrag.py` |
+| `frontend/` | Expo app |
+| `recommendation.ipynb`, `vectorStore.ipynb` | Recommendation and vector store experiments |
+| `vision/` | Label and database check, held-out evaluation |
+| `docs/JOURNEY.md` | Decision log of the vision part |
+
+What I learned
+--------------
+
+A training curve that climbs to 0.99 felt like success, and it was measured on the wrong images. A detector that is right is still useless if its label does not match the name the next component searches for. In a service, the model is one link, and the evaluation has to follow the answer all the way to the user.
