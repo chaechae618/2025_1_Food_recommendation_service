@@ -1,0 +1,53 @@
+Deployed detector on photos it was not trained on
+weights: best.pt, 98 classes, app threshold conf=0.25
+archive images fingerprinted: 28515 by CRC32, 29177 by dHash
+independent photos left out: several dishes in one photo 133, duplicate inside the independent sets 623, near-duplicate of an archive image 71
+
+1. Independent photos of known dishes: 436 images, 17 of the 98 dishes
+   top-1 correct (what the app shows): 241/436 = 55.3%
+   no detection at conf 0.25: 43/436 = 9.9%
+   wrong dish: 152/436 = 34.9%
+   box mAP50 on the 423 images with boxes: 0.653
+   per dish (correct/images):
+     김치찜: 0/1
+     추어탕: 0/1
+     냉면: 3/13
+     닭볶음탕: 11/32
+     제육볶음: 16/43
+     갈치조림: 15/39
+     순대: 4/9
+     순두부찌개: 17/38
+     배추김치: 17/32
+     갈비찜: 26/47
+     삼계탕: 6/10
+     된장찌개: 8/13
+     짜장면: 34/49
+     간장게장: 15/20
+     파전: 50/65
+     백김치: 18/23
+     짬뽕: 1/1
+   most frequent mistakes (true -> predicted):
+     순두부찌개 -> 된장찌개: 6
+     갈치조림 -> 꽁치조림: 5
+     갈치조림 -> 고등어조림: 5
+     냉면 -> 비빔냉면: 5
+     파전 -> 호박전: 5
+     배추김치 -> 열무김치: 4
+     닭볶음탕 -> 감자탕: 4
+     짜장면 -> 깻잎장아찌: 3
+
+2. Labelled archive images (the training pool): 1581 images, up to 20 per class
+   top-1 correct: 1541/1581 = 97.5%
+   box mAP50: 0.981  (the notebook reported 0.993 on its training images)
+
+3. Independent photos of dishes outside the 98 classes: 163 images, 16 dishes
+   the app still names a dish: 112/163 = 68.7%
+   examples (photo of -> app answers):
+     Ojingeobokkeum -> 회무침: 9
+     Bibimbob -> 메밀국수: 5
+     Bibimbob -> 계란후라이: 5
+     Ojingeobokkeum -> 무생채: 5
+     Gimbap -> 꼬막무침: 4
+     Ojingeobokkeum -> 가지볶음: 4
+     Ojingeobokkeum -> 떡볶이: 3
+     Ojingeobokkeum -> 홍어무침: 3

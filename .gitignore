@@ -31,3 +31,4 @@ expo-env.d.ts
 # Cache
 .cache/
 .tmp/
+__pycache__/

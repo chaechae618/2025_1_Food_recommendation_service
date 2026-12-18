@@ -7,7 +7,7 @@ Engineering journey (vision part)
 | 2 | Enough data to train? | About 100 labelled images per dish | Fine-tune a pretrained detector, augment hard |
 | 3 | Which checkpoint to ship? | mAP50 0.993 at epoch 83 | Continue from best, add Korean names |
 | 4 | Does it work for users? | Demo day, about 30 users | Fix deployment, redeploy |
-| 5 | Was the score real? | Validation set was the training set | Held-out split and retraining |
+| 5 | Was the score real? | Validation set was the training set. On 436 independent photos: 55.3% correct, mAP50 0.653 (97.5% and 0.981 on training-pool images) | Targeted photos for confused dishes, an "unknown" answer |
 | 6 | Does the answer reach the recommender? | 50 of 98 labels found, one name used twice | One checked label map |
 
 
@@ -42,7 +42,9 @@ About 30 visitors tried the full flow: upload, recognition, recommendation. The 
 
 Writing this up, I went back to the training notebook. Its `dataset.yaml` has `val: images/train`, and every validation line in the log reports the same 9,232 images that were trained on. The `split=0.15` argument passed to training does not create a validation set for detection. So 0.993 says the model fits its training images; it says nothing about a new photo. That is the most important correction in this project.
 
-The fix is a per-class split of the labelled images into train, validation and test, retraining, and selecting the checkpoint on validation only (`vision/holdout_eval.py`). It needs the image set on the team's drive and has not been run yet, so no replacement number is claimed.
+The fix is a per-class split of the labelled images into train, validation and test, retraining, and selecting the checkpoint on validation only (`vision/holdout_eval.py`). It needs the exact labelled archive on the team's drive, so in December 2026 I measured the deployed model a different way. The project machine still had two photo sets the team had collected and labelled in March 2025 for an earlier model. After removing multi-dish photos, duplicates and anything matching an archive image, 436 photos of 17 known dishes remained. The app's rule (top box at confidence 0.25) named the right dish for 55.3% of them, with box mAP50 0.653, while images from the training pool scored 97.5% and 0.981. The errors cluster in look-alike dishes: two kinds of 찌개, three braised fish, two kinds of 냉면.
+
+The same run asked what happens with dishes outside the 98 classes, which a real user photographs all the time. For 68.7% of 163 such photos (비빔밥, 김밥, 불고기 and others) the app still answered with one of its dishes. A detector trained only on known classes has no way to say "I don't know", so the app needs one: a higher threshold and a top-three choice for the user.
 
 
 6. The label has to match the next component

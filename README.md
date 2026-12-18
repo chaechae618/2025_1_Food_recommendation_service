@@ -3,7 +3,7 @@ Food Photo to Nutrition-Aware Recommendation
 
 Take a photo of what you are about to eat, and the app recognises the dish, looks up its nutrition and recommends what to eat next so the day's carbohydrate, protein and fat come out balanced. A fine-tuned YOLOv8s detector recognises 98 Korean dishes. A nutrition database and an LLM pick the next dish, and a Neo4j knowledge graph (GraphRAG) explains side effects of overeating and nutrients still missing.
 
-This repository is the team's service. My part was the vision pipeline: building the dataset from about 10,000 labelled images, fine-tuning YOLOv8s, choosing checkpoints, and the inference module the back end calls. The service was tested by about **30 visitors at the club's demo day**, then fixed and redeployed. Looking at it again for this write-up, the evaluation below shows that the reported validation score was measured on training images, and that half of the detector's labels cannot be found by the recommendation step.
+This repository is the team's service. My part was the vision pipeline: building the dataset from about 10,000 labelled images, fine-tuning YOLOv8s, choosing checkpoints, and the inference module the back end calls. The service was tested by about **30 visitors at the club's demo day**, then fixed and redeployed. Looking at it again for this write-up, the evaluation below shows that the reported validation score was measured on training images, and that half of the detector's labels cannot be found by the recommendation step. Re-tested on 436 independent photos the model never saw, the dish the app shows is correct for **55.3%** of photos (box mAP50 **0.653**), against **97.5%** (mAP50 0.981) on images from its training pool.
 
 | | |
 | --- | --- |
@@ -68,6 +68,7 @@ Installation and usage
 Vision checks:
 
     python vision/check_labels.py                                   # runs on the committed model, no PyTorch needed
+    python vision/independent_eval.py --data /path/to/team_folder   # deployed model on photos it never saw
     python vision/holdout_eval.py --src /path/to/labelled_classes   # retrain and test on a held-out split
 
 Evaluation
@@ -77,7 +78,18 @@ Evaluation
 
 Training reached mAP50 **0.993** at epoch 83, and that epoch's checkpoint was selected. The notebook's dataset file, however, says `val: images/train`, and the validation log confirms it: every epoch was scored on the same 9,232 training images. The number shows the model fits its training data. **It does not measure recognition of new photos**, and with about 100 images per class some memorisation is expected.
 
-The honest number has to come from images the model never saw. [vision/holdout_eval.py](vision/holdout_eval.py) re-splits the labelled images per class (70 / 15 / 15), retrains, selects on validation and reports test mAP and per-class AP. It needs the image set on the team's drive and has not been run here, so no held-out score is claimed.
+The honest number has to come from images the model never saw. The exact labelled archive used for training lives on the team's drive, so [vision/holdout_eval.py](vision/holdout_eval.py) (re-split and retrain) could not be run. [vision/independent_eval.py](vision/independent_eval.py) uses what is on the project machine instead: two photo sets the team collected and box-labelled in March 2025 for an earlier model, separate from the 98-class archive. Photos with several dishes, duplicates between the two sets and any photo matching an archive image (same bytes, or a near-identical difference hash) were removed, and folder names were mapped to the model's classes (닭볶음탕 and 닭도리탕, which the model keeps as two classes, both count as correct). The app's own rule was reproduced: the top box at the default confidence 0.25. Output: [vision/independent_eval_result.txt](vision/independent_eval_result.txt).
+
+| Test set | Images | Dish shown is correct | No detection | Box mAP50 |
+| --- | --- | --- | --- | --- |
+| Images from the training pool (labelled archive, 20 per class) | 1,581 | 97.5% | | 0.981 |
+| **Independent photos of dishes the model knows** (17 of the 98 dishes) | 436 | **55.3%** | 9.9% | **0.653** |
+
+The gap between the two rows is the size of the overestimate in the training-time score. The mistakes are mostly between similar dishes: 순두부찌개 read as 된장찌개, 갈치조림 as 꽁치조림 or 고등어조림, 냉면 as 비빔냉면, 파전 as 호박전. Per dish, 파전 (50 of 65), 백김치 (18 of 23) and 짜장면 (34 of 49) held up best; 냉면 (3 of 13), 닭볶음탕 (11 of 32) and 제육볶음 (16 of 43) worst.
+
+A third check matters for a real app: users also photograph dishes the model was never taught. On 163 independent photos of 16 such dishes (비빔밥, 김밥, 불고기, 오징어볶음 and others), the app still named one of its 98 dishes for **68.7%** of them, for example 오징어볶음 as 회무침 and 비빔밥 as 메밀국수, and the recommender would then plan the next meal around the wrong food.
+
+These photos come from the team's own collection, so they are closer to the training images than a stranger's phone photos; 17 dishes with 1 to 65 photos each is a partial picture, not a per-class score.
 
 ### 2. Does the detector's answer reach the recommender?
 
@@ -99,8 +111,8 @@ About 30 demo day visitors went through upload, recognition and recommendation. 
 
 ### Limitations
 
-- No held-out recognition score yet (section 1).
-- `/analyze` returns only the top box, with no confidence threshold, so a low-confidence guess is shown as the answer and a tray with several dishes yields one dish.
+- The independent test covers 17 of 98 dishes; a full held-out score still needs `holdout_eval.py` on the team's labelled archive.
+- `/analyze` returns only the top box at the default 0.25 confidence, so a weak guess is shown as the answer, a dish outside the 98 classes is answered with one of them (68.7% of the time in section 1), and a tray with several dishes yields one dish.
 - The unlabelled pool was never pseudo-labelled and checked, so dataset expansion is still a plan.
 
 What came next
@@ -110,11 +122,12 @@ The service ran at the Prometheus demo day on August 2, 2025, and was redeployed
 
 Roadmap, in priority order:
 
-1. Run `vision/holdout_eval.py` and report test mAP and the weakest classes.
-2. One label map from detector class to nutrition DB entry, checked in CI by `check_labels.py`, so every class resolves (and 꿀떡 stops being 약밥).
-3. A confidence threshold: below it, show the top three and let the user pick, which also produces new labelled photos.
-4. Pseudo-label the unlabelled pool with high-confidence predictions only, spot-check a sample, and retrain.
-5. Multi-dish trays: return every box and sum the nutrition.
+1. Run `vision/holdout_eval.py` on the full labelled archive for a per-class held-out score, and add the confused pairs found in section 1 (찌개 types, 조림 fish, 냉면 types) as targeted training photos.
+2. An "unknown dish" answer: a higher threshold plus a top-three choice for the user, since 68.7% of out-of-menu photos currently get a confident wrong name.
+3. One label map from detector class to nutrition DB entry, checked in CI by `check_labels.py`, so every class resolves (and 꿀떡 stops being 약밥).
+4. Every user choice from the top three becomes a new labelled photo.
+5. Pseudo-label the unlabelled pool with high-confidence predictions only, spot-check a sample, and retrain.
+6. Multi-dish trays: return every box and sum the nutrition.
 
 Repository layout
 -----------------
@@ -125,7 +138,7 @@ Repository layout
 | `backend/` | FastAPI: `/analyze` (detector), `/recommend`, `/final-analyze`; `module/model.py`, `recommendation.py`, `graphrag.py` |
 | `frontend/` | Expo app |
 | `recommendation.ipynb`, `vectorStore.ipynb` | Recommendation and vector store experiments |
-| `vision/` | Label and database check, held-out evaluation |
+| `vision/` | Label and database check, independent-photo evaluation with its result, held-out retraining script |
 | `docs/JOURNEY.md` | Decision log of the vision part |
 
 What I learned
