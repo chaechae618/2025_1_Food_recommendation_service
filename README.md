@@ -21,6 +21,14 @@
 | Team | 김현아 (design), [Sung-young](https://github.com/Sung-young), [Songjaeheon0923](https://github.com/Songjaeheon0923), [chaechae618](https://github.com/chaechae618), [hyun-jin891](https://github.com/hyun-jin891) (lead) |
 | Stack | Ultralytics YOLOv8s, FastAPI, React Native (Expo), OpenAI API, FAISS, Neo4j |
 
+## 📌 Overview
+
+Take a photo of what you are about to eat, and the app recognises the dish, looks up its nutrition and recommends what to eat next so the day's carbohydrate, protein and fat come out balanced. A fine-tuned YOLOv8s detector recognises 98 Korean dishes. A nutrition database and an LLM pick the next dish, and a Neo4j knowledge graph (GraphRAG) explains side effects of overeating and nutrients still missing.
+
+This repository is the team's service. My part was the vision pipeline: building the dataset from about 10,000 labelled images, fine-tuning YOLOv8s, choosing checkpoints, and the inference module the back end calls. The service was tested by about **30 visitors at the club's demo day**, then fixed and redeployed. Looking at it again for this write-up, the evaluation below shows that the reported validation score was measured on training images, and that half of the detector's labels cannot be found by the recommendation step. Re-tested on 436 independent photos the model never saw, the dish the app shows is correct for **55.3%** of photos (box mAP50 **0.653**), against **97.5%** (mAP50 0.981) on images from its training pool.
+
+<img width="560" alt="Service screens" src="https://github.com/user-attachments/assets/f5ff3be6-d9d2-41af-9ed6-9ccbca77cd7f" />
+
 ## 💡 Why this exists
 
 > 🍲 *Is that kimchi jjigae, doenjang jjigae or sundubu? Your diet app wants you to type it. After three days, you stop.*
